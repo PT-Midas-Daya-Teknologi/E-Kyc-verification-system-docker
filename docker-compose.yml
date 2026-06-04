@@ -1,0 +1,95 @@
+services:
+  postgres:
+    image: postgres:18
+    mem_limit: 512m
+    shm_size: 128mb
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+
+  verification-service:
+    image: vaidyanalin/e-kyc-verification-system:latest
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    mem_limit: 512m
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+    healthcheck:
+      test: [ "CMD", "wget", "-no-verbose", "--tries=1", "--spider", "http://localhost:8080/openapi/dev/actuator/health" ]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+
+  summary-service:
+    image: vaidyanalin/e-kyc-verification-summary:latest
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8081:8080"
+    mem_limit: 512m
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+    healthcheck:
+      test: [ "CMD", "wget", "-no-verbose", "--tries=1", "--spider", "http://localhost:8081/openapi/dev/actuator/health" ]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+
+  python-service:
+    image: vaidyanalin/e-kyc-face-recognition-python:latest
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "80:80"
+    environment:
+      - APP_ENV=docker
+    healthcheck:
+      test: [ "CMD", "CURL", "--fail", "http://localhost/health_check", "||", "exit 1" ]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+
+  verification-app:
+    image: vaidyanalin/e-kyc-verification-system-react:latest
+#    depends_on:
+#      verification-service:
+#        condition: service_healthy
+#      python-service:
+#        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+    healthcheck:
+      test: [ "CMD", "wget", "-no-verbose", "--tries=1", "--spider", "http://localhost:8080/actuator/health" ]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+
+  summary-app:
+    image: vaidyanalin/e-kyc-verification-summary-react:latest
+#    depends_on:
+#      summary-service:
+#        condition: service_healthy
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=production
+    healthcheck:
+      test: [ "CMD", "wget", "-no-verbose", "--tries=1", "--spider", "http://localhost:8080/actuator/health" ]
+      interval: 5s
+      timeout: 2s
+      retries: 5
