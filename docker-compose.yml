@@ -1,6 +1,8 @@
 services:
   postgres:
     image: postgres:18
+    labels:
+      - "autoheal=true"
     mem_limit: 512m
     shm_size: 128mb
     ports:
@@ -17,6 +19,8 @@ services:
 
   verification-service:
     image: vaidyanalin/e-kyc-verification-system:latest
+    labels:
+      - "autoheal=true"
     depends_on:
       postgres:
         condition: service_healthy
@@ -30,13 +34,16 @@ services:
     volumes:
       - ~/.aws:/root/.aws:ro
     healthcheck:
-      test: [ "CMD", "curl", "--fail", "http://localhost:8080/openapi/dev/actuator/health", "||", "exit 1" ]
+      test: [ "CMD", "curl", "--fail", "http://localhost:8080/openapi/dev/actuator/health" ]
       interval: 5s
       timeout: 2s
       retries: 5
+      start_period: 60s
 
   summary-service:
     image: vaidyanalin/e-kyc-verification-summary:latest
+    labels:
+      - "autoheal=true"
     depends_on:
       postgres:
         condition: service_healthy
@@ -46,13 +53,16 @@ services:
     environment:
       - SPRING_PROFILES_ACTIVE=docker
     healthcheck:
-      test: [ "CMD", "curl", "--fail", "http://localhost:8081/openapi/dev/actuator/health", "||", "exit 1" ]
+      test: [ "CMD", "curl", "--fail", "http://localhost:8080/openapi/dev/actuator/health" ]
       interval: 5s
       timeout: 2s
       retries: 5
+      start_period: 60s
 
   python-service:
     image: vaidyanalin/e-kyc-face-recognition-python:latest
+    labels:
+      - "autoheal=true"
     depends_on:
       postgres:
         condition: service_healthy
@@ -61,39 +71,56 @@ services:
     environment:
       - APP_ENV=docker
     healthcheck:
-      test: [ "CMD", "curl", "--fail", "http://localhost:80/health_check", "||", "exit 1" ]
+      test: [ "CMD", "curl", "--fail", "http://localhost:80/health_check" ]
       interval: 5s
       timeout: 2s
       retries: 5
+      start_period: 60s
 
   verification-app:
     image: vaidyanalin/e-kyc-verification-system-react:latest
-    # depends_on:
-    #  verification-service:
-    #    condition: service_healthy
-    #  python-service:
-    #    condition: service_healthy
+    labels:
+      - "autoheal=true"
+    depends_on:
+      verification-service:
+        condition: service_healthy
+      python-service:
+        condition: service_healthy
     ports:
       - "3000:3000"
     environment:
       - NODE_ENV=production
     healthcheck:
-      test: [ "CMD", "wget", "-no-verbose", "--tries=1", "--spider", "http://localhost:8080/actuator/health" ]
+      test: [ "CMD", "curl", "--fail", "http://localhost:3000" ]
       interval: 5s
       timeout: 2s
       retries: 5
+      start_period: 30s
 
   summary-app:
     image: vaidyanalin/e-kyc-verification-summary-react:latest
-    # depends_on:
-    #  summary-service:
-    #    condition: service_healthy
+    labels:
+      - "autoheal=true"
+    depends_on:
+      summary-service:
+        condition: service_healthy
+      python-service:
+        condition: service_healthy
     ports:
       - "3001:3001"
     environment:
       - NODE_ENV=production
     healthcheck:
-      test: [ "CMD", "wget", "-no-verbose", "--tries=1", "--spider", "http://localhost:8080/actuator/health" ]
+      test: [ "CMD", "curl", "--fail", "http://localhost:3001" ]
       interval: 5s
       timeout: 2s
       retries: 5
+      start_period: 30s
+
+  autoheal:
+    restart: always
+    image: willfarrell/autoheal
+    environment:
+      - AUTOHEAL_CONTAINER_LABEL=all
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
